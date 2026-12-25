@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Unshuffle Rows" Language="1033" Version="$(var.Version)"
+           Manufacturer="Cantarero8" UpgradeCode="9B88D3AE-97F2-4CF8-A0B2-5ED98FF689CC">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" />
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of Unshuffle Rows is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Condition Message="Install Unshuffle Rows for the current user.">NOT ALLUSERS OR Installed</Condition>
+    <Icon Id="Unshuffle.ico" SourceFile="$(var.Build)\Unshuffle.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Unshuffle.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- Windows Installer ignores command-line properties in /f repair mode. -->
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="InstallDir" Name="Unshuffle Rows">
+          <Component Id="Application" Guid="99F13CE7-511B-4256-9FA7-C29B2D731C92">
+            <File Id="UnshuffleExe" Name="Unshuffle Rows.exe" Source="$(var.Exe)" />
+            <Shortcut Id="LaunchUnshuffle" Directory="ProgramMenuFolder" Name="Unshuffle Rows"
+                      Target="[#UnshuffleExe]" WorkingDirectory="InstallDir" Icon="Unshuffle.ico" />
+            <RegistryValue Root="HKCU" Key="Software\Unshuffle Rows" Name="Version"
+                           Type="string" Value="[ProductVersion]" KeyPath="yes" />
+            <RemoveFolder Id="InstallDir" On="uninstall" />
+          </Component>
+          <Directory Id="Licenses" Name="licenses">
+            <Component Id="Fonts" Guid="997FDC89-AADE-4668-B598-3E09D61858F2">
+              <File Id="Serif" Source="assets\fonts\source-serif-LICENSE.md" />
+              <File Id="Sans" Source="assets\fonts\source-sans-LICENSE.md" />
+              <RegistryValue Root="HKCU" Key="Software\Unshuffle Rows" Name="Fonts"
+                             Type="integer" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="Licenses" On="uninstall" />
+            </Component>
+          </Directory>
+          <Directory Id="Examples" Name="examples">
+            <Component Id="Samples" Guid="B1625707-24D2-4561-B898-FF98AA2E399B">
+              <File Id="Current" Source="examples\current.csv" />
+              <File Id="Reference" Source="examples\reference.csv" />
+              <RegistryValue Root="HKCU" Key="Software\Unshuffle Rows" Name="Samples"
+                             Type="integer" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="Examples" On="uninstall" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Title="Unshuffle Rows" Level="1">
+      <ComponentRef Id="Application" />
+      <ComponentRef Id="Fonts" />
+      <ComponentRef Id="Samples" />
+    </Feature>
+
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.Build)\welcome.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.Build)\banner.bmp" />
+    <UIRef Id="WixUI_Common" />
+    <UI>
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WixUI_Mode" Value="InstallDir" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg">NOT Installed OR PATCH</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg">Installed AND NOT PATCH</Publish>
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg">1</Publish>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999">1</Publish>
+    </UI>
+  </Product>
+</Wix>

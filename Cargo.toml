@@ -1,0 +1,14 @@
+[package]
+name = "unshuffle-rows"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Review and recover misplaced column values using a trusted table."
+
+[dependencies]
+calamine = "0.41"
+csv = "1.4"
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
+rfd = "0.18"
+rust_xlsxwriter = "0.107"
+tempfile = "3"

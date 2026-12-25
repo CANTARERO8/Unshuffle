@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Unshuffle Rows
+Comment=Compare two tables and recover misplaced codes
+Comment[es]=Compara dos tablas y recupera códigos desordenados
+Exec=unshuffle-rows
+Icon=unshuffle-rows
+StartupWMClass=unshuffle-rows
+Terminal=false
+Categories=Office;Spreadsheet;
+Keywords=CSV;Excel;XLSX;recovery;
+Keywords[es]=CSV;Excel;XLSX;recuperación;
