@@ -1,6 +1,8 @@
-//! Recover a misplaced text column by reviewing complete permutations.
+//! Recover a misplaced column by reviewing complete permutations.
 
 pub mod excel;
+mod smart;
+pub use smart::{SmartIssue, SmartRule, analyze_smart};
 mod table;
 pub use table::Table;
 
@@ -69,6 +71,10 @@ pub enum Blocker {
     },
     DifferentValues(Vec<CountDifference>),
     AmbiguousValue(String),
+    Indeterminate {
+        index: usize,
+        reason: SmartIssue,
+    },
 }
 
 /// The proposed replacement for one cell, with zero-based data row indices.
@@ -76,12 +82,13 @@ pub enum Blocker {
 pub struct Change<'a> {
     pub key: &'a str,
     pub current_index: usize,
+    /// Source of the proposed value. In Smart Recovery this is an input row.
     pub reference_index: usize,
     pub before: &'a str,
     pub after: &'a str,
 }
 
-/// Borrow both inputs so a decision cannot be applied to a different table.
+/// Borrow the input data so a decision cannot be applied to a different table.
 #[derive(Debug)]
 pub struct Review<'a> {
     current: &'a Table,
@@ -190,7 +197,28 @@ pub fn analyze<'a>(
         return Err(Blocker::DifferentValues(differences));
     }
 
-    let cycles = find_cycles(&now, &old, &counts)?;
+    let cycles = trace_cycles(now.rows.len(), |index| {
+        let row = &now.rows[index];
+        let reference_index = old.by_key[row.key];
+        let after = old.rows[reference_index].value;
+        if row.value == after {
+            return Ok(None);
+        }
+        let count = &counts[row.value];
+        if count.current > 1 {
+            return Err(Blocker::AmbiguousValue(row.value.to_owned()));
+        }
+        Ok(Some((
+            count.owner,
+            Change {
+                key: row.key,
+                current_index: index,
+                reference_index,
+                before: row.value,
+                after,
+            },
+        )))
+    })?;
     Ok(Review {
         current,
         target: now.target,
@@ -198,44 +226,27 @@ pub fn analyze<'a>(
     })
 }
 
-fn find_cycles<'a>(
-    now: &Index<'a>,
-    old: &Index<'a>,
-    counts: &HashMap<&str, Occurrences>,
+// Both strategies establish a permutation before exposing any exchange.
+fn trace_cycles<'a>(
+    len: usize,
+    step: impl Fn(usize) -> Result<Option<(usize, Change<'a>)>, Blocker>,
 ) -> Result<Vec<Vec<Change<'a>>>, Blocker> {
-    let mut visited = vec![false; now.rows.len()];
+    let mut visited = vec![false; len];
     let mut cycles = Vec::new();
-    for start in 0..now.rows.len() {
-        if visited[start] {
-            continue;
-        }
+    for start in 0..len {
         let mut cycle = Vec::new();
         let mut index = start;
-        loop {
-            let row = &now.rows[index];
-            let reference_index = old.by_key[row.key];
-            let after = old.rows[reference_index].value;
-            if row.value == after {
-                break;
-            }
-            // Repetitions outside the affected rows need no inferred route.
-            let count = &counts[row.value];
-            if count.current > 1 {
-                return Err(Blocker::AmbiguousValue(row.value.to_owned()));
-            }
+        while !visited[index] {
             visited[index] = true;
-            cycle.push(Change {
-                key: row.key,
-                current_index: index,
-                reference_index,
-                before: row.value,
-                after,
-            });
-            index = count.owner;
-            if index == start {
-                cycles.push(cycle);
+            let Some((next, change)) = step(index)? else {
                 break;
-            }
+            };
+            cycle.push(change);
+            index = next;
+        }
+        if !cycle.is_empty() {
+            debug_assert_eq!(index, start);
+            cycles.push(cycle);
         }
     }
     Ok(cycles)

@@ -1,6 +1,6 @@
 use std::{fs::File, io, path::Path, sync::Arc};
 
-use unshuffle_rows::{Blocker, Columns, excel::Sheet};
+use unshuffle_rows::{Blocker, Columns, SmartRule, excel::Sheet};
 
 #[derive(Clone)]
 pub struct Book {
@@ -9,6 +9,16 @@ pub struct Book {
 }
 
 impl Book {
+    pub fn smart_example() -> Self {
+        Self {
+            label: "smart.csv".into(),
+            sheet: Arc::new(
+                Sheet::read_csv(&include_bytes!("../examples/smart.csv")[..], b',')
+                    .expect("valid Smart Recovery example"),
+            ),
+        }
+    }
+
     pub fn open(path: &Path, delimiter: u8) -> io::Result<Self> {
         let sheet = if path
             .extension()
@@ -30,27 +40,62 @@ impl Book {
 }
 
 #[derive(Clone)]
+pub enum Method {
+    Reference {
+        book: Book,
+        key: usize,
+        anchor: usize,
+    },
+    Smart(SmartRule),
+}
+
+#[derive(Clone)]
 pub struct Inputs {
-    pub books: [Book; 2],
-    pub columns: [usize; 3],
+    pub current: Book,
+    pub method: Method,
+    pub target: usize,
 }
 
 impl Inputs {
+    pub fn rule(&self) -> Option<SmartRule> {
+        match self.method {
+            Method::Smart(rule) => Some(rule),
+            Method::Reference { .. } => None,
+        }
+    }
+
+    pub fn fields(&self) -> (Option<usize>, usize) {
+        match self.method {
+            Method::Reference { key, anchor, .. } => (Some(key), anchor),
+            Method::Smart(rule) => (None, rule.evidence()),
+        }
+    }
+
     pub fn names(&self) -> [&str; 3] {
-        self.columns
-            .map(|i| self.books[0].sheet.headers()[i].as_str())
+        let names = self.current.sheet.headers();
+        let (key, anchor) = self.fields();
+        [
+            key.map_or("", |i| &names[i]),
+            &names[anchor],
+            &names[self.target],
+        ]
     }
 
     fn review(&self) -> Result<unshuffle_rows::excel::ExcelReview<'_>, Blocker> {
-        let [key, anchor, target] = self.names();
-        self.books[0].sheet.review(
-            &self.books[1].sheet,
-            Columns {
-                key,
-                anchor,
-                target,
-            },
-        )
+        match &self.method {
+            Method::Reference { book, .. } => {
+                let [key, anchor, target] = self.names();
+                self.current.sheet.review(
+                    &book.sheet,
+                    Columns {
+                        key,
+                        anchor,
+                        target,
+                    },
+                )
+            }
+            Method::Smart(rule) => self.current.sheet.smart_review(self.target, *rule),
+        }
     }
 
     pub fn export(&self, path: &Path, decisions: &[bool]) -> io::Result<()> {
@@ -63,8 +108,8 @@ impl Inputs {
     }
 }
 
-#[derive(Clone, Copy)]
 pub struct Route {
+    number: String,
     pub row: usize,
     pub destination: usize,
     pub source: usize,
@@ -89,14 +134,16 @@ impl Session {
             sheet: Arc::new(Sheet::read_csv(data, b',').expect("valid bundled CSV")),
         };
         let mut session = Self::analyze(Inputs {
-            books: [
-                book("envíos-hoy.csv", include_bytes!("../examples/current.csv")),
-                book(
+            current: book("envíos-hoy.csv", include_bytes!("../examples/current.csv")),
+            method: Method::Reference {
+                book: book(
                     "envíos-ayer.csv",
                     include_bytes!("../examples/reference.csv"),
                 ),
-            ],
-            columns: [0, 1, 2],
+                key: 0,
+                anchor: 1,
+            },
+            target: 2,
         })
         .expect("valid shipment example");
         session.example = true;
@@ -131,7 +178,7 @@ impl Session {
         self.group = group;
         self.preview = false;
         let cycle = &self.cycles[group];
-        let row_count = self.inputs.books[0].sheet.rows().len();
+        let row_count = self.inputs.current.sheet.rows().len();
         let mut rows = if self.cycles.len() == 1 && row_count <= 8 {
             (0..row_count).collect()
         } else {
@@ -142,6 +189,11 @@ impl Session {
             .iter()
             .enumerate()
             .map(|(i, &row)| Route {
+                number: if self.inputs.rule().is_some() {
+                    (row + 1).to_string()
+                } else {
+                    String::new()
+                },
                 row,
                 source: i,
                 destination: i,
@@ -159,8 +211,13 @@ impl Session {
     }
 
     pub fn record(&self, index: usize) -> [&str; 3] {
-        let row = &self.inputs.books[0].sheet.rows()[self.routes[index].row];
-        self.inputs.columns.map(|i| row[i].as_str())
+        let row = &self.inputs.current.sheet.rows()[self.routes[index].row];
+        let (key, anchor) = self.inputs.fields();
+        [
+            key.map_or(&self.routes[index].number, |i| &row[i]),
+            &row[anchor],
+            &row[self.inputs.target],
+        ]
     }
 
     pub fn expected(&self, index: usize) -> &str {
@@ -233,8 +290,13 @@ mod tests {
         )
         .unwrap();
         let mut s = Session::analyze(Inputs {
-            books: [&current, &reference].map(|path| Book::open(path, b';').unwrap()),
-            columns: [0, 1, 2],
+            current: Book::open(&current, b';').unwrap(),
+            method: Method::Reference {
+                book: Book::open(&reference, b';').unwrap(),
+                key: 0,
+                anchor: 1,
+            },
+            target: 2,
         })
         .unwrap();
         s.decide(false);

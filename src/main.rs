@@ -139,7 +139,7 @@ impl Desktop {
         };
         let lang = self.lang;
         let inputs = self.session.inputs.clone();
-        let name = std::path::Path::new(&inputs.books[0].label)
+        let name = std::path::Path::new(&inputs.current.label)
             .file_stem()
             .unwrap_or_default()
             .to_string_lossy();
@@ -216,19 +216,21 @@ impl Desktop {
         );
         let area = right(r, 154.).translate(vec2(-112., 0.));
         if self.setup.is_none() {
-            if !self.session.example
-                && button(
-                    ui,
-                    right(r, 145.).translate(vec2(-284., 0.)),
-                    self.lang.t("Editar columnas", "Edit columns"),
-                    Action::Link,
-                )
-            {
-                let inputs = &self.session.inputs;
-                self.setup = Some(Setup {
-                    files: inputs.books.clone().map(Some),
-                    columns: inputs.columns.map(Some),
-                    ..Default::default()
+            let edit = if self.session.example {
+                "Smart Recovery"
+            } else {
+                self.lang.t("Editar columnas", "Edit columns")
+            };
+            if button(
+                ui,
+                right(r, 145.).translate(vec2(-284., 0.)),
+                edit,
+                Action::Link,
+            ) {
+                self.setup = Some(if self.session.example {
+                    Setup::smart()
+                } else {
+                    Setup::from_inputs(&self.session.inputs)
                 });
                 self.error = None;
                 self.saved = None;
@@ -346,12 +348,14 @@ impl eframe::App for Desktop {
                         .into(),
                 );
             } else if !paths.is_empty() {
+                if paths.len() == 1 && self.setup.is_none() {
+                    self.setup = Some(Setup::smart());
+                }
                 let offset = usize::from(
                     paths.len() == 1
-                        && self
-                            .setup
-                            .as_ref()
-                            .is_some_and(|f| f.files[0].is_some() && f.files[1].is_none()),
+                        && self.setup.as_ref().is_some_and(|f| {
+                            !f.is_smart() && f.files[0].is_some() && f.files[1].is_none()
+                        }),
                 );
                 self.load(
                     ui.ctx(),

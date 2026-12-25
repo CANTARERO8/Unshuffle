@@ -1,9 +1,9 @@
 [package]
 name = "unshuffle-rows"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
-description = "Review and recover misplaced column values using a trusted table."
+description = "Review and recover misplaced column values using related fields or a trusted table."
 
 [dependencies]
 calamine = "0.41"

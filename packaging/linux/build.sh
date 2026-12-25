@@ -15,7 +15,7 @@ install -Dm644 assets/unshuffle.png "$stage/usr/share/icons/hicolor/256x256/apps
 doc="$stage/usr/share/doc/unshuffle-rows"
 samples="$stage/usr/share/unshuffle-rows/examples"
 install -d "$samples" "$doc" "$stage/DEBIAN"
-install -m644 examples/current.csv examples/reference.csv "$samples"
+install -m644 examples/current.csv examples/reference.csv examples/smart.csv "$samples"
 # Minimal Ubuntu installations can filter all other files under /usr/share/doc.
 {
     printf 'Source Sans 3\n'
@@ -34,9 +34,10 @@ Maintainer: Cantarero8 <cantarero8@users.noreply.github.com>
 Installed-Size: $(du -sk "$stage/usr" | cut -f1)
 Depends: libc6 (>= 2.35), libgcc-s1, libgl1, libegl1, libx11-6, libx11-xcb1, libxi6, libxcursor1, libxrandr2, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1, xdg-desktop-portal
 Recommends: xdg-desktop-portal-gtk | xdg-desktop-portal-backend
-Description: Review and recover misplaced spreadsheet codes
- Compare two local CSV or XLSX tables, review complete exchanges
- and export a verified copy with a change log.
+Description: Review and recover misplaced spreadsheet values
+ Match values using related columns or a trusted reference file.
+ Review exchanges in a local CSV or XLSX table and export a verified
+ workbook with a change log.
 EOF
 
 dpkg-deb --root-owner-group -Zgzip -z6 --build "$stage" "target/installers/unshuffle-rows_${version}_amd64.deb"

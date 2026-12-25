@@ -76,6 +76,9 @@ fn explain(error: Blocker) -> io::Error {
         Blocker::AmbiguousValue(value) => {
             format!("El código {value:?} se repite y su origen es ambiguo.")
         }
+        Blocker::Indeterminate { index, .. } => {
+            format!("No hay evidencia suficiente en el registro {}.", index + 1)
+        }
     };
     io::Error::new(io::ErrorKind::InvalidData, message)
 }

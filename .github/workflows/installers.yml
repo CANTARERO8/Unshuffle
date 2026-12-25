@@ -18,7 +18,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth xdotool desktop-file-utils libgl1-mesa-dri libxkbcommon-dev libwayland-dev libx11-dev
+          sudo apt-get install -y xvfb xauth xdotool imagemagick tesseract-ocr desktop-file-utils libgl1-mesa-dri libxkbcommon-dev libwayland-dev libx11-dev
       - run: rustup update stable --no-self-update
       - run: cargo +stable test --release --locked --all-targets
       - run: cargo +stable build --release --locked --bin unshuffle-rows
@@ -30,14 +30,18 @@ jobs:
           sudo apt-get install -y ./target/installers/*.deb
           desktop-file-validate /usr/share/applications/unshuffle-rows.desktop
           cmp target/release/unshuffle-rows /usr/bin/unshuffle-rows
-          xvfb-run -a sh -ec '
-            unshuffle-rows &
-            pid=$!
-            trap "kill $pid 2>/dev/null || true" EXIT
-            timeout 30 xdotool search --sync --onlyvisible --name "^Unshuffle Rows$"
-          '
+          cmp examples/smart.csv /usr/share/unshuffle-rows/examples/smart.csv
+          xvfb-run -a -s "-screen 0 1440x900x24 -dpi 96" sh packaging/linux/test-smart.sh
           sudo apt-get purge -y unshuffle-rows
           test ! -e /usr/bin/unshuffle-rows
+
+      - name: Save Linux review screenshots
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: smart-recovery-ubuntu
+          path: target/smart-test/*.png
+          retention-days: 7
 
       - name: Package and test on Windows
         if: runner.os == 'Windows'
@@ -57,6 +61,10 @@ jobs:
             if ($p.ExitCode -ne 0) { throw "Windows Installer returned $($p.ExitCode)." }
             if ($mode -eq '/i' -and (Get-FileHash $exe).Hash -ne (Get-FileHash target/release/unshuffle-rows.exe).Hash) {
               throw 'The installed application differs from the release executable.'
+            }
+            $sample = Join-Path (Split-Path $exe) 'examples/smart.csv'
+            if ($mode -eq '/i' -and (Get-FileHash $sample).Hash -ne (Get-FileHash examples/smart.csv).Hash) {
+              throw 'The installed Smart Recovery sample differs from the source.'
             }
           }
           if (Test-Path -LiteralPath $exe) { throw 'Uninstall did not remove the application.' }

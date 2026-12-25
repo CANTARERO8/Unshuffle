@@ -1,26 +1,43 @@
 use crate::design::*;
-use crate::session::Session;
+use crate::session::{Method, Session};
 use eframe::egui::{self, *};
+use unshuffle_rows::SmartRule;
 
 const MAX_ROUTES: usize = 8;
 
 pub fn show(ui: &mut Ui, session: &mut Session, lang: Language, height: f32) -> bool {
     let es = lang == Language::Es;
     let count = session.changed;
+    let rule = session.inputs.rule();
     let compact = height < 755.;
     ui.add_space(if compact { 10. } else { 18. });
     if count == 0 {
         title(
             ui,
-            lang.t("Los datos ", "The records "),
-            lang.t("coinciden", "match"),
+            if rule.is_some() {
+                "Smart "
+            } else {
+                lang.t("Los datos ", "The records ")
+            },
+            if rule.is_some() {
+                "Recovery"
+            } else {
+                lang.t("coinciden", "match")
+            },
         );
         body(
             ui,
-            lang.t(
-                "Cada código sigue asociado a la misma clave. No hay cambios que aprobar.",
-                "Every code is still linked to its original key. No changes need approval.",
-            ),
+            if rule.is_some() {
+                lang.t(
+                    "Todos los valores cumplen la regla elegida. No hay cambios que proponer.",
+                    "All values already match the selected rule. No changes to propose.",
+                )
+            } else {
+                lang.t(
+                    "Cada código sigue asociado a la misma clave. No hay cambios que aprobar.",
+                    "Every code is still linked to its original key. No changes need approval.",
+                )
+            },
             MUTED,
         );
         return false;
@@ -40,12 +57,48 @@ pub fn show(ui: &mut Ui, session: &mut Session, lang: Language, height: f32) -> 
         },
     );
     let mut heading = ui.new_child(UiBuilder::new().max_rect(left(intro, intro.width() - 202.)));
-    title(
-        &mut heading,
-        &format!("{count} {primary}"),
-        lang.t("fuera de lugar", "out of place"),
-    );
-    let subtitle = if session.example {
+    if let Some(rule) = rule {
+        let heading_text = if es {
+            format!("{count} cambios ")
+        } else {
+            format!("{count} changes ")
+        };
+        let status = if rule.is_probable() {
+            lang.t("probables", "to verify")
+        } else {
+            lang.t("según la regla", "to review")
+        };
+        title(&mut heading, &heading_text, status);
+    } else {
+        title(
+            &mut heading,
+            &format!("{count} {primary}"),
+            lang.t("fuera de lugar", "out of place"),
+        );
+    }
+    let subtitle = if let Some(rule) = rule {
+        let fields = session.inputs.current.sheet.headers();
+        let target = &fields[session.inputs.target];
+        let relation = match rule {
+            SmartRule::UnitPrice { quantity, total } => {
+                format!("{} × {target} = {}", fields[quantity], fields[total])
+            }
+            SmartRule::EmbeddedCode { text } => {
+                if es {
+                    format!("Busca {target} como código completo en {}.", fields[text])
+                } else {
+                    format!("Find the full {target} code in {}.", fields[text])
+                }
+            }
+            SmartRule::NameEmail { .. } => lang
+                .t(
+                    "Comprueba cada identidad antes de aprobar.",
+                    "Confirm each identity before approving.",
+                )
+                .into(),
+        };
+        format!("Smart Recovery    {relation}")
+    } else if session.example {
         lang.t(
             "Ejemplo con seis pedidos. Elige una fila para seguir su guía.",
             "Six sample orders. Select a row to trace its tracking code.",
@@ -54,14 +107,14 @@ pub fn show(ui: &mut Ui, session: &mut Session, lang: Language, height: f32) -> 
     } else if es {
         format!(
             "{} registros comparados por {}. Solo se revisará la columna {}.",
-            session.inputs.books[0].sheet.rows().len(),
+            session.inputs.current.sheet.rows().len(),
             session.inputs.names()[0],
             session.inputs.names()[2]
         )
     } else {
         format!(
             "{} records matched by {}. Only {} will be reviewed.",
-            session.inputs.books[0].sheet.rows().len(),
+            session.inputs.current.sheet.rows().len(),
             session.inputs.names()[0],
             session.inputs.names()[2]
         )
@@ -165,7 +218,17 @@ fn diagram(ui: &mut Ui, s: &mut Session, lang: Language, row_h: f32) {
     } else {
         lang.t("Archivo actual", "Current file")
     };
-    let reference = lang.t("Referencia", "Reference");
+    let (reference, origin) = match &s.inputs.method {
+        Method::Reference { book, .. } => (lang.t("Referencia", "Reference"), book.label.as_str()),
+        Method::Smart(rule) => (
+            lang.t("Propuesta", "Proposal"),
+            if rule.is_probable() {
+                lang.t("Probable", "Probable")
+            } else {
+                lang.t("Verificada por regla", "Matches rule")
+            },
+        ),
+    };
     let left_title = ui.painter().text(
         a.left_center(),
         Align2::LEFT_CENTER,
@@ -183,7 +246,7 @@ fn diagram(ui: &mut Ui, s: &mut Session, lang: Language, row_h: f32) {
     label(
         ui,
         a.with_min_x(left_title.right() + 10.),
-        &s.inputs.books[0].label,
+        &s.inputs.current.label,
         FontId::proportional(15.),
         MUTED,
         Align2::LEFT_CENTER,
@@ -191,7 +254,7 @@ fn diagram(ui: &mut Ui, s: &mut Session, lang: Language, row_h: f32) {
     label(
         ui,
         b.with_max_x(right_title.left() - 10.),
-        &s.inputs.books[1].label,
+        origin,
         FontId::proportional(15.),
         MUTED,
         Align2::RIGHT_CENTER,
@@ -207,7 +270,10 @@ fn diagram(ui: &mut Ui, s: &mut Session, lang: Language, row_h: f32) {
         line(ui, r.left_bottom(), r.right_bottom(), INK, 1.);
     }
     let header = strip(ui, 35.);
-    let headings = if s.example && lang == Language::En {
+    let headings = if s.inputs.rule().is_some() {
+        let [_, evidence, target] = s.inputs.names();
+        [lang.t("Registro", "Record"), evidence, target]
+    } else if s.example && lang == Language::En {
         ["Order", "City", "Code"]
     } else {
         s.inputs.names()
@@ -316,7 +382,10 @@ fn long_cycle(ui: &mut Ui, s: &mut Session, lang: Language, row_h: f32, scroll: 
     let header = strip(ui, 38.);
     let before = lang.t("Valor actual", "Current value");
     let after = lang.t("Propuesta", "Proposed value");
-    let names = s.inputs.names();
+    let mut names = s.inputs.names();
+    if s.inputs.rule().is_some() {
+        names[0] = lang.t("Registro", "Record");
+    }
     let col = |r: Rect, i: usize| {
         let w = (r.width() - 20.) * 0.25;
         Rect::from_min_size(r.min + vec2(w * i as f32, 0.), vec2(w - 8., r.height()))
@@ -377,7 +446,47 @@ fn details(ui: &mut Ui, s: &Session, lang: Language) {
     let to = s.record(s.routes[i].destination)[0];
     let expected = s.expected(i);
     let key_name = s.inputs.names()[0];
-    let (explanation, detail) = if before == expected {
+    let (explanation, detail) = if let Some(rule) = s.inputs.rule() {
+        let row = &s.inputs.current.sheet.rows()[s.routes[i].row];
+        let evidence = match rule {
+            SmartRule::UnitPrice { quantity, .. } => {
+                format!("{} × {expected} = {anchor}", row[quantity])
+            }
+            SmartRule::EmbeddedCode { .. } => {
+                if lang == Language::Es {
+                    format!("«{anchor}» contiene {expected}")
+                } else {
+                    format!("“{anchor}” contains {expected}")
+                }
+            }
+            SmartRule::NameEmail { .. } => {
+                if lang == Language::Es {
+                    format!("Correo probable para {anchor} — {expected}")
+                } else {
+                    format!("Probable email for {anchor} — {expected}")
+                }
+            }
+        };
+        let text = if before == expected {
+            lang.t(
+                "Este valor ya cumple la regla.",
+                "This value already matches the rule.",
+            )
+            .to_owned()
+        } else {
+            let source = s.record(s.routes[i].source)[0];
+            if lang == Language::Es {
+                format!(
+                    "El registro {key} pasaría de {before} a {expected}, procedente del registro {source}."
+                )
+            } else {
+                format!(
+                    "Record {key} currently has {before}. The proposed value {expected} comes from record {source}."
+                )
+            }
+        };
+        (evidence, text)
+    } else if before == expected {
         (
             format!("{key}   {anchor}"),
             lang.t(

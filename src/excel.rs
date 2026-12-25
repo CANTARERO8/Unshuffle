@@ -8,7 +8,7 @@ use calamine::{Cell, Data, ExcelDateTime, ExcelDateTimeType, Range, Reader, Xlsx
 use rust_xlsxwriter::utility::{quote_sheet_name, row_col_to_cell};
 use tempfile::NamedTempFile;
 
-use crate::{Blocker, Change, Columns, Input, Review, Table, analyze};
+use crate::{Blocker, Change, Columns, Input, Review, SmartRule, Table, analyze, analyze_smart};
 
 mod write;
 
@@ -206,10 +206,41 @@ impl Sheet {
         }
         Ok(ExcelReview {
             current: self,
-            reference,
+            source: reference,
             review,
-            reference_target,
+            source_target: reference_target,
             key: columns.key.to_owned(),
+            smart: None,
+        })
+    }
+
+    /// Match a column against evidence in this sheet, keeping the original
+    /// typed cell for every proposal, including numeric Excel prices.
+    pub fn smart_review(&self, target: usize, rule: SmartRule) -> Result<ExcelReview<'_>, Blocker> {
+        let review = analyze_smart(&self.table, target, rule)?;
+        for column in rule.columns(target) {
+            let mut kind = None;
+            for (index, row) in self.values.rows().skip(1).enumerate() {
+                let ty = std::mem::discriminant(&row[column]);
+                let valid = matches!(row[column], Data::String(_))
+                    || (matches!(rule, SmartRule::UnitPrice { .. })
+                        && matches!(row[column], Data::Float(_)));
+                if !valid || *kind.get_or_insert(ty) != ty {
+                    return Err(Blocker::IncompatibleType {
+                        input: Input::Current,
+                        index,
+                        column: self.headers()[column].clone(),
+                    });
+                }
+            }
+        }
+        Ok(ExcelReview {
+            current: self,
+            source: self,
+            review,
+            source_target: target,
+            key: self.headers()[rule.evidence()].clone(),
+            smart: Some(rule),
         })
     }
 }
@@ -217,10 +248,11 @@ impl Sheet {
 #[derive(Debug)]
 pub struct ExcelReview<'a> {
     current: &'a Sheet,
-    reference: &'a Sheet,
+    source: &'a Sheet,
     review: Review<'a>,
-    reference_target: usize,
+    source_target: usize,
     key: String,
+    smart: Option<SmartRule>,
 }
 
 impl<'a> ExcelReview<'a> {
@@ -245,7 +277,8 @@ impl<'a> ExcelReview<'a> {
         self.review.apply(
             |_| approvals.next().expect("one decision per cycle"),
             |change| {
-                data[(change.current_index + 1, target)] = Data::String(change.after.to_owned())
+                data[(change.current_index + 1, target)] =
+                    self.source.values[(change.reference_index + 1, self.source_target)].clone()
             },
         );
         let log = self.change_log(decisions);
@@ -273,16 +306,23 @@ impl<'a> ExcelReview<'a> {
     }
 
     fn change_log(&self, decisions: &[bool]) -> Range<Data> {
-        let headers = [
+        let mut headers = vec![
             "Intercambio",
             &self.key,
             "Columna",
             "Celda actual",
             "Valor anterior",
             "Propuesta",
-            "Celda de referencia",
+            if self.smart.is_some() {
+                "Celda de origen"
+            } else {
+                "Celda de referencia"
+            },
             "Decisión",
         ];
+        if self.smart.is_some() {
+            headers.extend(["Regla", "Evidencia", "Certeza"]);
+        }
         let size = self.cycles().iter().map(Vec::len).sum::<usize>();
         let mut log = Range::new((0, 0), (size as u32, headers.len() as u32 - 1));
         for (col, name) in headers.into_iter().enumerate() {
@@ -307,13 +347,40 @@ impl<'a> ExcelReview<'a> {
                     Data::String(change.before.to_owned()),
                     Data::String(change.after.to_owned()),
                     Data::String(
-                        self.reference
-                            .address(change.reference_index, self.reference_target),
+                        self.source
+                            .address(change.reference_index, self.source_target),
                     ),
                     Data::String(action.to_owned()),
                 ];
                 for (col, value) in row.into_iter().enumerate() {
                     log[(index, col)] = value;
+                }
+                if let Some(rule) = self.smart {
+                    let cell = |column| self.current.address(change.current_index, column);
+                    let (description, evidence) = match rule {
+                        SmartRule::UnitPrice { quantity, total } => (
+                            "Cantidad × precio = total",
+                            format!(
+                                "{} × {} = {}",
+                                cell(quantity),
+                                self.source
+                                    .address(change.reference_index, self.source_target),
+                                cell(total)
+                            ),
+                        ),
+                        SmartRule::EmbeddedCode { text } => ("Código en texto", cell(text)),
+                        SmartRule::NameEmail { name } => ("Nombre y correo", cell(name)),
+                    };
+                    log[(index, 8)] = Data::String(description.into());
+                    log[(index, 9)] = Data::String(evidence);
+                    log[(index, 10)] = Data::String(
+                        if rule.is_probable() {
+                            "Probable"
+                        } else {
+                            "Verificada por regla"
+                        }
+                        .into(),
+                    );
                 }
                 index += 1;
             }

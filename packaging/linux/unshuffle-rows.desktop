@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Unshuffle Rows
-Comment=Compare two tables and recover misplaced codes
-Comment[es]=Compara dos tablas y recupera códigos desordenados
+Comment=Recover misplaced values using related columns or an earlier copy
+Comment[es]=Recupera valores desordenados mediante otras columnas o una copia anterior
 Exec=unshuffle-rows
 Icon=unshuffle-rows
 StartupWMClass=unshuffle-rows
